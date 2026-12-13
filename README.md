@@ -7,6 +7,12 @@ This repo contains open-source rules for [Sublime](https://github.com/sublime-se
 Examples
 ----------
 - [Security Warning Bypass](https://github.com/sofectalabs/slab-mdr-sublime-rules/blob/main/detection-rules/body_security_warning_bypass.yml)
+- [Brand impersonation: Finnish government Suomi.fi](https://github.com/sofectalabs/slab-mdr-sublime-rules/blob/main/detection-rules/impersonation_suomi_fi.yml)
+
+Contributing
+----------
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to add or change a rule. Every pull request is validated against
+Sublime's rule validation API by the [Rule Validation](.github/workflows/rule-validate.yml) workflow.
 
 Other Community Rule Feeds
 ----------

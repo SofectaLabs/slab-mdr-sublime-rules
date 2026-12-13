@@ -9,12 +9,16 @@ references:
   - Internal Research
   - https://twitter.com/spamhaus/status/1722667197892317314
 source: |
-    type.inbound
-        and any(body.links,
-           .href_url.domain.domain == "adclick.g.doubleclick.net"
-            and regex.icontains(.href_url.url, '/adurl=(https?)/g')
-            or regex.icontains(.href_url.url, '\&\&adurl')
-      )
+  type.inbound
+  // DoubleClick ad-click link used as an open redirect: the adurl parameter
+  // carries the attacker's destination (plain or after a "&&" separator).
+  and any(body.links,
+          .href_url.domain.domain == "adclick.g.doubleclick.net"
+          and (
+            regex.icontains(.href_url.url, 'adurl=https?')
+            or strings.icontains(.href_url.url, '&&adurl')
+          )
+  )
 tags:
   - "Attack Surface Reduction"
 attack_types:
