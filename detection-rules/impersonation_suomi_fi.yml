@@ -1,0 +1,104 @@
+name: "Brand impersonation: Finnish government Suomi.fi"
+description: |
+  Detects credential phishing emails impersonating the Finnish government's national digital services portal
+  (Suomi.fi / DVV Viestit) with an urgent message lure. The rule requires a Suomi.fi/DVV brand claim (sender display
+  name, subject, or body markers in Finnish, Swedish or English, tolerant of obfuscation), a sender that is not
+  suomi.fi/dvv.fi or another Finnish authority passing DMARC, a link that leaves suomi.fi with signs of deception
+  (mismatched display URL, call-to-action text, URL shortener, free hosting, newly registered domain, or credential
+  phishing page), and at least one sender-side anomaly (PHPMailer, DMARC/SPF failure, Reply-To mismatch, lookalike or
+  newly registered sender domain, or a new/outlier sender). Senders with previously benign messages are excluded.
+type: "rule"
+severity: "high"
+authors:
+  - twitter: "khalavak"
+references:
+  - Internal Research
+tags:
+  - "Impersonation"
+  - "Government"
+source: |
+  type.inbound
+
+  // SECTION 1: Suomi.fi / DVV brand claim (FI/SV/EN, tolerant of obfuscation)
+  and (
+    regex.icontains(sender.display_name,
+                    'suomi[\s.\-_]*fi|\bdvv\b|viestipalvelu|väestötietovirasto'
+    )
+    or regex.icontains(subject.subject, 'suomi[\s.\-_]*fi')
+    or 2 of (
+      regex.icontains(body.current_thread.text, 'suomi[\s.\-_]*fi'),
+      regex.icontains(body.current_thread.text,
+                      'dvv[\s\-]*viestit|viestit-palvelu|suomi\.fi[\s\-]*(viestit|meddelanden|messages)'
+      ),
+      regex.icontains(body.current_thread.text,
+                      'digi- ja väestötietovirasto|myndigheten för digitalisering'
+      ),
+      regex.icontains(body.current_thread.text,
+                      'uusi viesti|lukematon viesti|avaa viesti|nytt meddelande|oläst meddelande'
+      )
+    )
+  )
+
+  // SECTION 2: Not genuine Suomi.fi/DVV or another Finnish authority with DMARC pass
+  and not (
+    sender.email.domain.root_domain in ("suomi.fi", "dvv.fi")
+    and coalesce(headers.auth_summary.dmarc.pass, false)
+  )
+  and not (
+    sender.email.domain.root_domain in (
+      "vero.fi", "kela.fi", "poliisi.fi", "migri.fi", "traficom.fi"
+    )
+    and coalesce(headers.auth_summary.dmarc.pass, false)
+  )
+
+  // SECTION 3: A link that leaves suomi.fi AND shows signs of deception
+  // (cheap checks first; ml.link_analysis last because it is expensive)
+  // Microsoft/Outlook safety-banner links are excluded as these are injected by
+  // receiving mail infrastructure (not part of the attacker payload).
+  and any(body.links,
+          .href_url.domain.valid
+          and .href_url.domain.root_domain not in (
+            "suomi.fi", "aka.ms", "microsoft.com", "office.com"
+          )
+          and (
+            .display_url.domain.root_domain == "suomi.fi"
+            or regex.icontains(.display_text,
+                               'suomi[\s.\-_]*fi|avaa|lue viesti|kirjaudu|tunnistaudu|öppna|logga in'
+            )
+            or .href_url.domain.root_domain in $url_shorteners
+            or .href_url.domain.root_domain in $free_subdomain_hosts
+            or network.whois(.href_url.domain).days_old < 30
+            or ml.link_analysis(.).credphish.disposition == "phishing"
+            or ml.link_analysis(.).credphish.contains_login
+          )
+  )
+
+  // SECTION 4: At least one sender-side anomaly
+  and (
+    strings.ilike(headers.mailer, "*phpmailer*")
+    or not coalesce(headers.auth_summary.dmarc.pass, false)
+    or not coalesce(headers.auth_summary.spf.pass, false)
+    or any(headers.reply_to,
+           .email.domain.root_domain != sender.email.domain.root_domain
+    )
+    or strings.icontains(sender.email.domain.domain, "suomi")
+    or network.whois(sender.email.domain).days_old < 60
+    or profile.by_sender().prevalence in ("new", "outlier")
+  )
+
+  // SECTION 5: Not a sender the org has already marked as benign
+  and not profile.by_sender().any_messages_benign
+attack_types:
+  - "Credential Phishing"
+tactics_and_techniques:
+  - "Impersonation: Brand"
+  - "Lookalike domain"
+  - "Social engineering"
+  - "Evasion"
+detection_methods:
+  - "Content analysis"
+  - "Header analysis"
+  - "Sender analysis"
+  - "URL analysis"
+  - "Computer Vision"
+  - "Whois"
