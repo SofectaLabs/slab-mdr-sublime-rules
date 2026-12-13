@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import yaml
@@ -23,19 +24,36 @@ VALIDATE_URL = "https://playground.sublimesecurity.com/v1/rules/validate"
 TIMEOUT_SECONDS = 30
 
 
-def _post(payload):
+MAX_REDIRECTS = 3
+_redirect_logged = set()
+
+
+def _post(payload, url=VALIDATE_URL):
+    """POST the payload, following 307/308 redirects (which keep the method and body) to https URLs."""
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        VALIDATE_URL,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
-            return resp.status, resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", errors="replace")
+    for _ in range(MAX_REDIRECTS + 1):
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+                return resp.status, resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            location = e.headers.get("Location")
+            if e.code in (307, 308) and location:
+                new_url = urllib.parse.urljoin(url, location)
+                if not new_url.startswith("https://"):
+                    return e.code, "Refusing non-https redirect to {}".format(new_url)
+                if (url, new_url) not in _redirect_logged:
+                    print("Note: {} redirects ({}) to {}".format(url, e.code, new_url))
+                    _redirect_logged.add((url, new_url))
+                url = new_url
+                continue
+            return e.code, e.read().decode("utf-8", errors="replace")
+    return 310, "Too many redirects (last URL: {})".format(url)
 
 
 def _load(path):
