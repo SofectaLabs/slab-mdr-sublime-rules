@@ -13,3 +13,4 @@ source: |
    and any(ml.nlu_classifier(body.current_thread.text).entities, .name == "urgency")
    and any(ml.nlu_classifier(body.current_thread.text).entities, .name == "request")
    and any(ml.nlu_classifier(body.current_thread.text).entities, .name == "financial")
+id: "4cefc04e-75a4-5410-8ea6-750cea954726"

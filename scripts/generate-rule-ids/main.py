@@ -1,4 +1,5 @@
 import os
+import sys
 import yaml
 import uuid
 
@@ -14,14 +15,17 @@ def _uuid_from_string(string):
     return uuid.uuid5(uuid.UUID('00000000-00000000-00000000-00000000'), string)
 
 
-def generate_rule_ids():
+def generate_rule_ids(check_only=False):
     """
     Generates rule IDs for all rules that don't already have one. This is done by generating a UUID from the rule's
     file path. This is deterministic, so the same file path will always generate the same UUID.
 
-    Also validates that not rule IDs are duplicated.
+    Also validates that no rule IDs are duplicated.
+
+    With check_only=True (used in CI) nothing is written: the run fails if any rule is missing an ID.
     """
     known_ids = set()
+    missing = []
 
     for directory in RULE_DIRS:
         for root, dirs, files in os.walk(directory):
@@ -41,6 +45,9 @@ def generate_rule_ids():
                             # It's expected for this ID not to always match the path generated ID. The purpose of the
                             # ID is to track the rule across moves/renames so the ID is based on the original path.
                             print('Rule {} already assigned an ID of {}'.format(full_file_path, feed_rule_id))
+                        elif check_only:
+                            missing.append(full_file_path)
+                            continue
                         else:
                             # Generate a UUID from the file path and write it to the file
                             feed_rule_id = str(_uuid_from_string(full_file_path))
@@ -56,6 +63,10 @@ def generate_rule_ids():
 
                         known_ids.add(feed_rule_id)
 
+    if missing:
+        raise SystemExit("Rules missing an id field: {}\nRun `python scripts/generate-rule-ids/main.py` locally "
+                         "and commit the result.".format(", ".join(sorted(missing))))
+
 
 if __name__ == '__main__':
-    generate_rule_ids()
+    generate_rule_ids(check_only='--check' in sys.argv)
